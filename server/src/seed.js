@@ -1,5 +1,6 @@
 import "dotenv/config";
 import mongoose from "mongoose";
+import Account from "./models/Account.js";
 import Application from "./models/Application.js";
 
 const daysFromToday = (offset) => {
@@ -66,11 +67,18 @@ const examples = [
 
 try {
   await mongoose.connect(process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/pathway");
-  const existingCount = await Application.countDocuments();
-  if (existingCount > 0) {
-    throw new Error(`The database already contains ${existingCount} application(s). No data was changed; seed an empty database.`);
+  const email = process.env.SEED_EMAIL?.trim().toLowerCase();
+  if (!email) {
+    throw new Error("Set SEED_EMAIL to the email address of the account that should receive the sample applications.");
   }
-  await Application.insertMany(examples);
+  const account = await Account.findOne({ email }).select("_id");
+  if (!account) throw new Error(`No account found for ${email}. Create an account before seeding.`);
+
+  const existingCount = await Application.countDocuments({ owner: account._id });
+  if (existingCount > 0) {
+    throw new Error(`This account already has ${existingCount} application(s). No data was changed; seed an empty account.`);
+  }
+  await Application.insertMany(examples.map((example) => ({ ...example, owner: account._id })));
   console.log(`Inserted ${examples.length} sample applications.`);
 } catch (error) {
   console.error(`Unable to seed the database: ${error.message}`);

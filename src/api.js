@@ -1,8 +1,10 @@
 async function request(path, options = {}) {
+  const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
   const response = await fetch(`/api${path}`, {
     ...options,
+    credentials: "include",
     headers: {
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...(options.body && !isFormData ? { "Content-Type": "application/json" } : {}),
       ...options.headers,
     },
   });
@@ -16,12 +18,29 @@ async function request(path, options = {}) {
   if (!response.ok) {
     const error = new Error(data.error || "The request could not be completed.");
     error.details = data.details;
+    error.status = response.status;
     throw error;
   }
   return data;
 }
 
 export const api = {
+  auth: {
+    signup: (credentials) =>
+      request("/auth/signup", { method: "POST", body: JSON.stringify(credentials) }),
+    login: (credentials) =>
+      request("/auth/login", { method: "POST", body: JSON.stringify(credentials) }),
+    me: () => request("/auth/me"),
+    logout: () => request("/auth/logout", { method: "POST" }),
+    saveProfile: (profile) =>
+      request("/auth/profile", { method: "PATCH", body: JSON.stringify(profile) }),
+    uploadResume: (file) => {
+      const body = new FormData();
+      body.append("resume", file);
+      return request("/auth/resume", { method: "POST", body });
+    },
+    deleteResume: () => request("/auth/resume", { method: "DELETE" }),
+  },
   list: (query = {}) => {
     const params = new URLSearchParams();
     if (query.status && query.status !== "All") params.set("status", query.status);

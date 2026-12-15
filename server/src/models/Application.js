@@ -2,6 +2,11 @@ import mongoose from "mongoose";
 
 const applicationSchema = new mongoose.Schema(
   {
+    owner: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Account",
+      required: true,
+    },
     company: {
       type: String,
       required: true,
@@ -56,5 +61,6 @@ const applicationSchema = new mongoose.Schema(
 
 applicationSchema.index({ status: 1, updatedAt: -1 });
 applicationSchema.index({ deadline: 1 });
+applicationSchema.index({ owner: 1, updatedAt: -1 });
 
 export default mongoose.model("Application", applicationSchema);

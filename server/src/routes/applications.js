@@ -7,9 +7,10 @@ const statuses = ["Saved", "Applied", "Interview", "Offer", "Rejected"];
 export function createApplicationRouter(Application) {
   const router = Router();
 
-  router.get("/stats", async (_req, res, next) => {
+  router.get("/stats", async (req, res, next) => {
     try {
       const counts = await Application.aggregate([
+        { $match: { owner: req.account._id } },
         { $group: { _id: "$status", count: { $sum: 1 } } },
       ]);
       const byStatus = Object.fromEntries(statuses.map((status) => [status, 0]));
@@ -19,8 +20,11 @@ export function createApplicationRouter(Application) {
       const weekAhead = new Date(now);
       weekAhead.setDate(weekAhead.getDate() + 7);
       const [upcoming, total] = await Promise.all([
-        Application.countDocuments({ deadline: { $gte: now, $lte: weekAhead } }),
-        Application.countDocuments(),
+        Application.countDocuments({
+          owner: req.account._id,
+          deadline: { $gte: now, $lte: weekAhead },
+        }),
+        Application.countDocuments({ owner: req.account._id }),
       ]);
 
       res.json({
@@ -40,7 +44,7 @@ export function createApplicationRouter(Application) {
   router.get("/", async (req, res, next) => {
     try {
       const { status, search } = req.query;
-      const filter = {};
+      const filter = { owner: req.account._id };
 
       if ((status !== undefined && typeof status !== "string") ||
           (search !== undefined && typeof search !== "string")) {
@@ -79,7 +83,10 @@ export function createApplicationRouter(Application) {
         });
       }
 
-      const application = await Application.create(parsed.data);
+      const application = await Application.create({
+        ...parsed.data,
+        owner: req.account._id,
+      });
       res.status(201).json(application);
     } catch (error) {
       next(error);
@@ -103,10 +110,10 @@ export function createApplicationRouter(Application) {
         });
       }
 
-      const application = await Application.findByIdAndUpdate(
-        req.params.id,
+      const application = await Application.findOneAndUpdate(
+        { _id: req.params.id, owner: req.account._id },
         parsed.data,
-        { new: true, runValidators: true },
+        { returnDocument: "after", runValidators: true },
       );
       if (!application) return res.status(404).json({ error: "Application not found." });
       res.json(application);
@@ -121,7 +128,10 @@ export function createApplicationRouter(Application) {
         return res.status(400).json({ error: "Invalid application ID." });
       }
 
-      const application = await Application.findByIdAndDelete(req.params.id);
+      const application = await Application.findOneAndDelete({
+        _id: req.params.id,
+        owner: req.account._id,
+      });
       if (!application) return res.status(404).json({ error: "Application not found." });
       res.status(204).end();
     } catch (error) {

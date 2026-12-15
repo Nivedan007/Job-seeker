@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -12,15 +12,23 @@ import {
   Clock3,
   Download,
   ExternalLink,
+  FileText,
   Filter,
+  GraduationCap,
   LayoutDashboard,
   LoaderCircle,
+  LockKeyhole,
+  LogOut,
+  Mail,
   MoreHorizontal,
   Plus,
   Search,
   Sparkles,
   Target,
+  Trash2,
   TrendingUp,
+  Upload,
+  UserRound,
   X,
 } from "lucide-react";
 import { api } from "./api.js";
@@ -38,6 +46,23 @@ const EMPTY_FORM = {
   appliedAt: "",
   deadline: "",
   notes: "",
+};
+const EMPTY_PROFILE = {
+  fullName: "",
+  headline: "",
+  phone: "",
+  location: "",
+  summary: "",
+  skills: "",
+  education: [],
+};
+const EMPTY_EDUCATION = {
+  institution: "",
+  degree: "",
+  fieldOfStudy: "",
+  startDate: "",
+  endDate: "",
+  description: "",
 };
 
 function initials(company = "") {
@@ -298,7 +323,314 @@ function Insights({ stats, applications, onAdd }) {
   );
 }
 
+function AuthPage({ onAuthenticated, initialError = "" }) {
+  const [mode, setMode] = useState("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState(initialError);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function submit(event) {
+    event.preventDefault();
+    setError("");
+    setSubmitting(true);
+    try {
+      const result = await api.auth[mode]({ email, password });
+      onAuthenticated(result.user);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const signingUp = mode === "signup";
+
+  return (
+    <main className="login-page">
+      <div className="login-layout">
+        <section className="login-story" aria-label="About Pathway">
+          <a className="brand login-brand" href="/" aria-label="Pathway home">
+            <span className="brand-symbol"><span /><span /><span /></span>
+            <span>pathway<span className="brand-dot">.</span></span>
+          </a>
+          <div className="login-story-copy">
+            <span className="eyebrow">YOUR NEXT CHAPTER, IN PROGRESS</span>
+            <h1>A little clarity goes a long way.</h1>
+            <p>Keep every opportunity, follow-up, and small win moving forward in one calm place.</p>
+            <div className="login-benefits">
+              <span><Check size={15} /> Know where every application stands</span>
+              <span><Check size={15} /> Keep important dates on your radar</span>
+              <span><Check size={15} /> Make room for your next opportunity</span>
+            </div>
+          </div>
+          <div className="login-quote">
+            <Sparkles size={17} />
+            <p>Progress isn’t always a straight line. Keep going at your own pace.</p>
+          </div>
+          <span className="login-decoration login-decoration-one" />
+          <span className="login-decoration login-decoration-two" />
+        </section>
+
+        <section className="login-panel" aria-labelledby="login-title">
+          <div className="login-card">
+            <span className="login-card-kicker">{signingUp ? "START YOUR NEXT CHAPTER" : "WELCOME TO PATHWAY"}</span>
+            <h2 id="login-title">{signingUp ? "Create your account." : "Good to have you here."}</h2>
+            <p className="login-subtitle">{signingUp ? "Save your opportunities and keep your search moving." : "Sign in to pick up where your next chapter begins."}</p>
+            <form className="login-form" key={mode} onSubmit={submit}>
+              <label className="login-field">
+                <span>Email address</span>
+                <span className="login-input-wrap">
+                  <Mail size={17} aria-hidden="true" />
+                  <input type="email" name="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} required />
+                </span>
+              </label>
+              <label className="login-field">
+                <span>Password</span>
+                <span className="login-input-wrap">
+                  <LockKeyhole size={17} aria-hidden="true" />
+                  <input type="password" name="password" autoComplete={signingUp ? "new-password" : "current-password"} placeholder={signingUp ? "At least 12 characters" : "Enter your password"} value={password} onChange={(event) => setPassword(event.target.value)} minLength={signingUp ? 12 : undefined} maxLength={128} required />
+                </span>
+              </label>
+              {signingUp && <p className="login-password-hint">Use at least 12 characters. Your password is stored as a secure hash.</p>}
+              {error && <p className="login-message" role="alert">{error}</p>}
+              <button className="button button-primary login-submit" type="submit" disabled={submitting}>
+                {submitting ? <LoaderCircle className="spin" size={16} /> : signingUp ? "Create account" : "Sign in"}
+                {!submitting && <ArrowRight size={16} />}
+              </button>
+            </form>
+            <div className="login-divider"><span>{signingUp ? "ALREADY HAVE AN ACCOUNT?" : "NEW TO PATHWAY?"}</span></div>
+            <button className="login-switch" type="button" onClick={() => { setMode(signingUp ? "login" : "signup"); setError(""); }}>
+              {signingUp ? "Sign in instead" : "Create a new account"}
+            </button>
+            <p className="login-disclaimer">Your account is private. Applications are only visible to the account that created them.</p>
+          </div>
+          <span className="login-footer">Made for the in-between moments. <span>♥</span></span>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+function formatFileSize(bytes) {
+  return bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function ProfilePage({ user, onSaveProfile, onUploadResume, onDeleteResume, savingProfile, resumeUploading }) {
+  const [profile, setProfile] = useState(() => ({
+    ...EMPTY_PROFILE,
+    ...user.profile,
+    education: (user.profile?.education || []).map((item) => ({ ...EMPTY_EDUCATION, ...item })),
+  }));
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [resumeBusy, setResumeBusy] = useState(false);
+  const fileInput = useRef(null);
+
+  function updateProfile(field, value) {
+    setProfile((current) => ({ ...current, [field]: value }));
+  }
+
+  function updateEducation(index, field, value) {
+    setProfile((current) => ({
+      ...current,
+      education: current.education.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, [field]: value } : item),
+    }));
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    try {
+      await onSaveProfile(profile);
+      setMessage("Your profile has been saved.");
+    } catch (saveError) {
+      setError(saveError.message);
+    }
+  }
+
+  async function upload(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setError("");
+    setMessage("");
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Choose a resume file that is 5 MB or smaller.");
+      event.target.value = "";
+      return;
+    }
+    try {
+      await onUploadResume(file);
+      setMessage("Your resume has been uploaded.");
+    } catch (uploadError) {
+      setError(uploadError.message);
+    } finally {
+      event.target.value = "";
+    }
+  }
+
+  async function removeResume() {
+    if (!window.confirm("Remove your uploaded resume?")) return;
+    setResumeBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await onDeleteResume();
+      setMessage("Your resume has been removed.");
+    } catch (deleteError) {
+      setError(deleteError.message);
+    } finally {
+      setResumeBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <section className="profile-page-heading">
+        <span className="eyebrow">YOUR DETAILS, ALL IN ONE PLACE</span>
+        <h1>My profile</h1>
+        <p>Add information about yourself and your education. It’s saved to your private account.</p>
+      </section>
+      <div className="profile-layout">
+        <form className="profile-card profile-form" onSubmit={save}>
+          <div className="profile-section-heading">
+            <div className="profile-section-icon"><UserRound size={17} /></div>
+            <div><h2>Personal information</h2><p>Share a little about who you are and what you do.</p></div>
+          </div>
+          <div className="profile-fields">
+            <label className="profile-field">
+              <span>Full name</span>
+              <input value={profile.fullName} onChange={(event) => updateProfile("fullName", event.target.value)} maxLength={100} placeholder="Your name" />
+            </label>
+            <label className="profile-field">
+              <span>Professional headline</span>
+              <input value={profile.headline} onChange={(event) => updateProfile("headline", event.target.value)} maxLength={120} placeholder="e.g. Computer science student" />
+            </label>
+            <label className="profile-field">
+              <span>Email address</span>
+              <input value={user.email} readOnly aria-describedby="profile-email-note" />
+              <small id="profile-email-note">Your sign-in email can’t be changed here.</small>
+            </label>
+            <label className="profile-field">
+              <span>Phone</span>
+              <input type="tel" value={profile.phone} onChange={(event) => updateProfile("phone", event.target.value)} maxLength={40} placeholder="Phone number" />
+            </label>
+            <label className="profile-field profile-field-full">
+              <span>Location</span>
+              <input value={profile.location} onChange={(event) => updateProfile("location", event.target.value)} maxLength={100} placeholder="City, country" />
+            </label>
+            <label className="profile-field profile-field-full">
+              <span>About me</span>
+              <textarea value={profile.summary} onChange={(event) => updateProfile("summary", event.target.value)} maxLength={1500} rows={4} placeholder="A short introduction, interests, and career goals..." />
+            </label>
+            <label className="profile-field profile-field-full">
+              <span>Skills</span>
+              <input value={profile.skills} onChange={(event) => updateProfile("skills", event.target.value)} maxLength={500} placeholder="React, Python, data analysis..." />
+              <small>Separate skills with commas.</small>
+            </label>
+          </div>
+
+          <div className="profile-subsection-heading">
+            <div className="profile-section-icon"><GraduationCap size={18} /></div>
+            <div><h2>Education</h2><p>Add schools, programs, and dates.</p></div>
+          </div>
+          <div className="education-list">
+            {profile.education.map((education, index) => (
+              <section className="education-entry" key={index} aria-label={`Education ${index + 1}`}>
+                <div className="education-entry-heading">
+                  <strong>Education {index + 1}</strong>
+                  <button className="text-button remove-education" type="button" onClick={() => updateProfile("education", profile.education.filter((_, itemIndex) => itemIndex !== index))}>
+                    <Trash2 size={13} /> Remove
+                  </button>
+                </div>
+                <div className="profile-fields">
+                  <label className="profile-field">
+                    <span>School / institution</span>
+                    <input value={education.institution} onChange={(event) => updateEducation(index, "institution", event.target.value)} maxLength={120} placeholder="University or school" />
+                  </label>
+                  <label className="profile-field">
+                    <span>Degree / qualification</span>
+                    <input value={education.degree} onChange={(event) => updateEducation(index, "degree", event.target.value)} maxLength={100} placeholder="e.g. Bachelor's degree" />
+                  </label>
+                  <label className="profile-field profile-field-full">
+                    <span>Field of study</span>
+                    <input value={education.fieldOfStudy} onChange={(event) => updateEducation(index, "fieldOfStudy", event.target.value)} maxLength={100} placeholder="e.g. Computer Science" />
+                  </label>
+                  <label className="profile-field">
+                    <span>Start month</span>
+                    <input type="month" value={education.startDate} onChange={(event) => updateEducation(index, "startDate", event.target.value)} />
+                  </label>
+                  <label className="profile-field">
+                    <span>End month</span>
+                    <input type="month" value={education.endDate} onChange={(event) => updateEducation(index, "endDate", event.target.value)} />
+                  </label>
+                  <label className="profile-field profile-field-full">
+                    <span>Details</span>
+                    <textarea value={education.description} onChange={(event) => updateEducation(index, "description", event.target.value)} maxLength={500} rows={2} placeholder="Relevant coursework, honors, or activities..." />
+                  </label>
+                </div>
+              </section>
+            ))}
+          </div>
+          <button className="button button-quiet add-education" type="button" onClick={() => updateProfile("education", [...profile.education, { ...EMPTY_EDUCATION }])} disabled={profile.education.length >= 10}>
+            <Plus size={15} /> Add education
+          </button>
+          {error && <p className="profile-error" role="alert">{error}</p>}
+          {message && <p className="profile-message" role="status">{message}</p>}
+          <div className="profile-form-footer">
+            <span>Only you can see your profile details.</span>
+            <button className="button button-primary" type="submit" disabled={savingProfile}>
+              {savingProfile ? <LoaderCircle className="spin" size={15} /> : <Check size={15} />}
+              Save profile
+            </button>
+          </div>
+        </form>
+
+        <aside className="profile-card resume-card">
+          <div className="profile-section-heading">
+            <div className="profile-section-icon"><FileText size={17} /></div>
+            <div><h2>Resume</h2><p>Keep a copy of your resume in your profile.</p></div>
+          </div>
+          <div className="resume-dropzone">
+            <div className="resume-file-icon"><FileText size={22} /></div>
+            <strong>{user.resume ? "Your resume is ready" : "Upload your resume"}</strong>
+            <span>PDF, DOC, or DOCX · up to 5 MB</span>
+            <input ref={fileInput} className="resume-file-input" type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={upload} aria-label="Choose a resume file" />
+            <button className="button button-primary resume-upload" type="button" onClick={() => fileInput.current?.click()} disabled={resumeUploading}>
+              {resumeUploading ? <LoaderCircle className="spin" size={15} /> : <Upload size={15} />}
+              {user.resume ? "Replace resume" : "Choose file"}
+            </button>
+          </div>
+          {user.resume && (
+            <div className="resume-current">
+              <div className="resume-current-icon"><FileText size={17} /></div>
+              <div className="resume-current-details">
+                <strong>{user.resume.filename}</strong>
+                <span>{formatFileSize(user.resume.size)}{user.resume.updatedAt ? ` · Uploaded ${formatDate(user.resume.updatedAt)}` : ""}</span>
+              </div>
+              <button className="icon-button" type="button" aria-label="Remove resume" onClick={removeResume} disabled={resumeBusy}>
+                {resumeBusy ? <LoaderCircle className="spin" size={15} /> : <Trash2 size={15} />}
+              </button>
+              <a className="resume-download-link" href="/api/auth/resume/download" aria-label="Download resume">
+                Download
+              </a>
+            </div>
+          )}
+          <p className="resume-privacy">Your resume is stored privately in your account and isn’t publicly accessible.</p>
+        </aside>
+      </div>
+    </>
+  );
+}
+
 export default function App() {
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState("");
   const [applications, setApplications] = useState([]);
   const [stats, setStats] = useState(null);
   const [filter, setFilter] = useState("All");
@@ -311,6 +643,8 @@ export default function App() {
   const [fieldErrors, setFieldErrors] = useState(null);
   const [notice, setNotice] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [resumeUploading, setResumeUploading] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -330,9 +664,25 @@ export default function App() {
   }, [filter, search]);
 
   useEffect(() => {
+    let active = true;
+    api.auth.me()
+      .then(({ user: currentUser }) => {
+        if (active) setUser(currentUser);
+      })
+      .catch((requestError) => {
+        if (active && requestError.status !== 401) setAuthError(requestError.message);
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!user) return undefined;
     const timeout = window.setTimeout(refresh, search ? 180 : 0);
     return () => window.clearTimeout(timeout);
-  }, [refresh, search]);
+  }, [user, refresh, search]);
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -416,6 +766,52 @@ export default function App() {
     }
   }
 
+  async function saveProfileDetails(profile) {
+    setSavingProfile(true);
+    try {
+      const result = await api.auth.saveProfile(profile);
+      setUser(result.user);
+      setNotice("Profile information saved.");
+    } finally {
+      setSavingProfile(false);
+    }
+  }
+
+  async function uploadResume(file) {
+    setResumeUploading(true);
+    try {
+      const result = await api.auth.uploadResume(file);
+      setUser(result.user);
+      setNotice("Resume uploaded.");
+    } finally {
+      setResumeUploading(false);
+    }
+  }
+
+  async function deleteResume() {
+    const result = await api.auth.deleteResume();
+    setUser(result.user);
+    setNotice("Resume removed.");
+  }
+
+  async function logout() {
+    try {
+      await api.auth.logout();
+      setApplications([]);
+      setStats(null);
+      setUser(null);
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  }
+
+  if (authLoading) {
+    return <main className="auth-loading" role="status">Checking your account…</main>;
+  }
+  if (!user) {
+    return <AuthPage onAuthenticated={(authenticatedUser) => { setAuthError(""); setUser(authenticatedUser); }} initialError={authError} />;
+  }
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -437,6 +833,9 @@ export default function App() {
             <TrendingUp size={17} /> Insights
             <span className="nav-new">NEW</span>
           </button>
+          <button className={view === "profile" ? "nav-item active" : "nav-item"} type="button" onClick={() => setView("profile")}>
+            <UserRound size={17} /> My profile
+          </button>
         </nav>
         <div className="sidebar-note">
           <div className="note-art"><Sparkles size={17} /></div>
@@ -447,23 +846,38 @@ export default function App() {
         </div>
         <div className="sidebar-bottom">
           <button type="button" className="nav-item support-item" onClick={() => setNotice("Tip: add a follow-up date to keep a next step on your radar.")}><CircleHelp size={17} /> Help & support</button>
-          <div className="profile-row"><div className="profile-avatar">JD</div><div><strong>Job seeker</strong><span>Finding your next thing</span></div><MoreHorizontal size={18} /></div>
+          <div className="profile-row">
+            <div className="profile-avatar">{user.email.slice(0, 1).toUpperCase()}</div>
+            <div><strong>{user.email}</strong><span>Personal account</span></div>
+            <button type="button" className="icon-button logout-button" aria-label="Sign out" onClick={logout}><LogOut size={15} /></button>
+          </div>
         </div>
       </aside>
 
       <main className="main-area">
         <header className="topbar">
-          <div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{view === "pipeline" ? "Overview" : "Insights"}</strong></div>
+          <div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{view === "pipeline" ? "Overview" : view === "insights" ? "Insights" : "My profile"}</strong></div>
           <div className="topbar-actions">
             <span className="today-label"><span className="online-dot" /> All changes saved</span>
             <button type="button" className="icon-button notification-button" aria-label="Notifications" onClick={() => setNotice(upcoming.length ? `${upcoming.length} upcoming deadline${upcoming.length === 1 ? "" : "s"} to keep an eye on.` : "You’re all caught up — no upcoming deadlines.")}>
               <Bell size={17} />{upcoming.length > 0 && <span />}
             </button>
-            <div className="top-avatar">JD</div>
+            <div className="top-avatar">{user.email.slice(0, 1).toUpperCase()}</div>
           </div>
         </header>
 
         <div className="page-content">
+          {view === "profile" ? (
+            <ProfilePage
+              user={user}
+              onSaveProfile={saveProfileDetails}
+              onUploadResume={uploadResume}
+              onDeleteResume={deleteResume}
+              savingProfile={savingProfile}
+              resumeUploading={resumeUploading}
+            />
+          ) : (
+            <>
           <section className="welcome-row">
             <div>
               <span className="eyebrow">YOUR NEXT CHAPTER, IN PROGRESS</span>
@@ -577,6 +991,8 @@ export default function App() {
                   <button className="text-button upcoming-link" type="button" onClick={() => openForm()}>Add a reminder <ArrowRight size={14} /></button>
                 </div>
               </section>
+            </>
+          )}
             </>
           )}
           <footer className="page-footer"><span>Made for the in-between moments.</span><span>Keep going <span className="footer-heart">♥</span></span></footer>
